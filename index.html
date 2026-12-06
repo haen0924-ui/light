@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>내 전광판</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="전광판">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
 
   :root {
     --bg: #0b0c10;
@@ -47,7 +48,6 @@
     margin: 8px 0 18px;
   }
 
-  /* 미리보기 = 실제 전광판의 축소판 */
   .preview-wrap {
     border: 1px solid var(--line);
     border-radius: 14px;
@@ -78,14 +78,26 @@
     align-items: center;
     overflow: hidden;
   }
-  .txt {
+  /* 글자와 사진을 한 덩어리로 묶어서 함께 흐르게 함 */
+  .track {
     flex: none;
     position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+    line-height: 1;
+    will-change: transform, opacity;
+  }
+  .txt {
+    flex: none;
     white-space: nowrap;
     font-weight: 900;
     line-height: 1;
     padding: 0 0.25em;
-    will-change: transform, opacity;
+  }
+  .pic {
+    display: block;
+    flex: none;
   }
   .txt.rainbow {
     background: linear-gradient(90deg,#ff3b3b,#ff9f1c,#ffe93f,#3bff6f,#3bc8ff,#7b5bff,#ff3bd4,#ff3b3b);
@@ -149,6 +161,38 @@
     cursor: pointer;
   }
   .preset:active { color: var(--txt); }
+
+  .photo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .file-btn {
+    display: inline-block;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    background: rgba(255,210,63,0.08);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .file-btn input { display: none; }
+  .photo-thumb {
+    width: 72px;
+    height: 48px;
+    object-fit: contain;
+    background: #000;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .btn-small {
+    border: 1px solid var(--line);
+    background: #0d0e13;
+    color: var(--txt);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .btn-small:disabled { color: #555; cursor: default; }
 
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip {
@@ -217,6 +261,12 @@
     margin-top: 4px;
   }
   .start-btn:active { transform: scale(0.98); }
+  .setup-note {
+    text-align: center;
+    font-size: 12px;
+    color: var(--sub);
+    margin-top: 10px;
+  }
 
   /* ---------- 전체화면 표시 모드 ---------- */
   .display {
@@ -242,19 +292,6 @@
     left: 50%;
     transform: translate(-50%, -50%) rotate(90deg);
   }
-
-  .exit-hint {
-    position: absolute;
-    bottom: 14px;
-    left: 0; right: 0;
-    text-align: center;
-    font-size: 12px;
-    color: rgba(255,255,255,0.45);
-    z-index: 101;
-    opacity: 0;
-    transition: opacity 1s;
-    pointer-events: none;
-  }
 </style>
 </head>
 <body>
@@ -265,7 +302,12 @@
 
   <div class="preview-wrap">
     <div class="preview" id="prevBox">
-      <div class="row" id="prevRow"><span class="txt" id="prevTxt"></span></div>
+      <div class="row" id="prevRow">
+        <div class="track" id="prevTrack">
+          <img class="pic" id="prevPic" alt="">
+          <span class="txt" id="prevTxt"></span>
+        </div>
+      </div>
     </div>
     <div class="preview-hint">미리보기</div>
   </div>
@@ -285,7 +327,25 @@
   </div>
 
   <div class="group">
-    <label class="title">글자 색</label>
+    <label class="title">사진 <span style="color:#666">자동으로 작게 줄여 저장됩니다</span></label>
+    <div class="photo-row">
+      <label class="file-btn">사진 고르기<input type="file" id="photo" accept="image/*"></label>
+      <img id="photoThumb" class="photo-thumb" alt="" hidden>
+      <button class="btn-small" id="photoDel" disabled>사진 지우기</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <label class="title">표시 내용</label>
+    <div class="chips" id="modes">
+      <button class="chip" data-m="text">글자만</button>
+      <button class="chip" data-m="image">이미지만</button>
+      <button class="chip" data-m="both">글자와 이미지</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <label class="title">글자 색 <span style="color:#666">글자에만 적용</span></label>
     <div class="swatches" id="swatches">
       <button class="swatch" style="background:#ffe93f" data-c="#ffe93f" aria-label="노랑"></button>
       <button class="swatch" style="background:#ff3b3b" data-c="#ff3b3b" aria-label="빨강"></button>
@@ -335,14 +395,19 @@
 
   <p class="warn" id="warn"></p>
   <button class="start-btn" id="startBtn">전광판 켜기</button>
+  <p class="setup-note">전광판 화면을 누르면 이 설정 화면으로 돌아갑니다</p>
 </div>
 
 <!-- 표시 화면 -->
 <div class="display" id="display">
   <div class="stage" id="stage">
-    <div class="row" id="dispRow"><span class="txt" id="dispTxt"></span></div>
+    <div class="row" id="dispRow">
+      <div class="track" id="dispTrack">
+        <img class="pic" id="dispPic" alt="">
+        <span class="txt" id="dispTxt"></span>
+      </div>
+    </div>
   </div>
-  <div class="exit-hint" id="exitHint">화면을 누르거나 Esc 키를 누르면 돌아갑니다</div>
 </div>
 
 <script>
@@ -350,6 +415,8 @@
   var KEY = "jeongwangpan.v2";
   var DEFAULTS = {
     text: "안녕하세요!",
+    image: "",            // 사진 (작게 줄인 JPEG 데이터)
+    mode: "text",         // text | image | both
     color: "#ffe93f",
     effect: "scroll",     // scroll | static
     blink: false,
@@ -357,8 +424,9 @@
     dots: false,
     speed: 5,
     size: 7,
-    orient: "landscape"  // landscape | portrait
+    orient: "landscape"   // landscape | portrait
   };
+  var MODES = ["text", "image", "both"];
   var BLINK_KF = [
     { opacity: 1, offset: 0 }, { opacity: 1, offset: 0.49 },
     { opacity: 0, offset: 0.5 }, { opacity: 0, offset: 0.99 },
@@ -368,7 +436,7 @@
   function $(id) { return document.getElementById(id); }
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 
-  // ---------- 설정 저장/불러오기 (새로고침해도 유지) ----------
+  // ---------- 설정 저장/불러오기 ----------
   function loadState() {
     var s = Object.assign({}, DEFAULTS);
     try {
@@ -377,20 +445,33 @@
     } catch (e) {}
     s.speed = clamp(+s.speed || 5, 1, 10);
     s.size = clamp(+s.size || 7, 1, 10);
+    if (MODES.indexOf(s.mode) < 0) s.mode = "text";
+    if (typeof s.image !== "string") s.image = "";
     return s;
   }
   function saveState() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch (e) {
+      warn.textContent = "저장 공간이 부족해 설정이 저장되지 않았습니다. 사진을 지워 주세요.";
+    }
   }
   var state = loadState();
 
   // ---------- 요소 ----------
   var msg = $("msg"), countEl = $("count"), warn = $("warn"), startBtn = $("startBtn");
   var customBtn = $("customBtn"), customColor = $("customColor");
-  var display = $("display"), exitHint = $("exitHint");
-  var preview = { box: $("prevBox"), row: $("prevRow"), txt: $("prevTxt"), isPreview: true };
-  var big = { box: $("stage"), row: $("dispRow"), txt: $("dispTxt"), isPreview: false };
-  var showing = false, wakeLock = null, hintTimer = null;
+  var photoInput = $("photo"), photoThumb = $("photoThumb"), photoDel = $("photoDel");
+  var display = $("display");
+  var preview = {
+    box: $("prevBox"), row: $("prevRow"), track: $("prevTrack"),
+    txt: $("prevTxt"), pic: $("prevPic"), isPreview: true
+  };
+  var big = {
+    box: $("stage"), row: $("dispRow"), track: $("dispTrack"),
+    txt: $("dispTxt"), pic: $("dispPic"), isPreview: false
+  };
+  var showing = false, wakeLock = null;
 
   // 줄바꿈은 한 줄로 이어 붙여 표시
   function displayText() {
@@ -403,43 +484,76 @@
     return state.orient === "portrait" ? n + "vw" : n + "vh";
   }
 
-  // 글자 그리기 (효과마다 따로 애니메이션을 걸어 서로 충돌하지 않게 함)
+  // 글자/사진 그리기 (효과마다 따로 애니메이션을 걸어 충돌하지 않게 함)
   function paint(v) {
-    var box = v.box, row = v.row, txt = v.txt;
+    var box = v.box, row = v.row, track = v.track, txt = v.txt, pic = v.pic;
+    track.getAnimations().forEach(function (a) { a.cancel(); });
     txt.getAnimations().forEach(function (a) { a.cancel(); });
 
-    var t = displayText() || (v.isPreview ? "문구를 입력하세요" : "");
+    var wantText = state.mode !== "image";
+    var wantImg = state.mode !== "text" && !!state.image;
+
+    var t = displayText();
+    if (!t && v.isPreview && wantText && !wantImg) t = "문구를 입력하세요";
+    var showTxt = wantText && !!t;
+    var imgOnly = wantImg && !showTxt;
+
     txt.textContent = t;
-    txt.className = "txt" + (state.rainbow ? " rainbow" : "");
+    txt.hidden = !showTxt;
+    txt.className = "txt" + (state.rainbow && showTxt ? " rainbow" : "");
     txt.style.color = state.color;
-    txt.style.fontSize = fontSizeFor(v);
+
+    pic.hidden = !wantImg;
+    if (wantImg && pic.getAttribute("src") !== state.image) pic.src = state.image;
+
+    track.style.fontSize = fontSizeFor(v);
     box.classList.toggle("led-dots", state.dots);
     row.style.justifyContent = state.effect === "scroll" ? "flex-start" : "center";
 
-    // 화면보다 너무 큰 글자는 자동으로 줄임 (잘리지 않도록)
-    var fs = parseFloat(getComputedStyle(txt).fontSize);
     var maxW = box.clientWidth * 0.94, maxH = box.clientHeight * 0.92;
+    var fs = parseFloat(getComputedStyle(track).fontSize);
+
+    // 사진 크기: 사진 비율을 지키면서 화면에 맞춤
+    function sizePic() {
+      if (!wantImg) return;
+      var nw = pic.naturalWidth || 1, nh = pic.naturalHeight || 1;
+      var h = imgOnly ? maxH : fs * 1.2;
+      var w = h * nw / nh;
+      if (imgOnly && state.effect === "static" && w > maxW) {
+        w = maxW;
+        h = w * nh / nw;
+      }
+      pic.style.width = w + "px";
+      pic.style.height = h + "px";
+    }
+
+    // 너무 큰 글자는 자동으로 줄임 (잘리지 않도록)
+    function tooBig() {
+      if (imgOnly) return false;
+      return track.offsetHeight > maxH || (state.effect === "static" && track.offsetWidth > maxW);
+    }
+    sizePic();
     var guard = 0;
-    while (guard++ < 40 && fs > 8 &&
-           (txt.offsetHeight > maxH || (state.effect === "static" && txt.offsetWidth > maxW))) {
+    while (guard++ < 40 && fs > 8 && tooBig()) {
       fs *= 0.93;
-      txt.style.fontSize = fs + "px";
+      track.style.fontSize = fs + "px";
+      sizePic();
     }
 
     if (state.effect === "scroll") {
-      var from = box.clientWidth;               // 오른쪽 바깥에서 시작
-      var w = txt.offsetWidth;                  // 글자 전체 길이
-      var pps = box.clientWidth * (0.04 + state.speed * 0.02); // 화면 크기에 맞춘 속도
-      var dur = Math.max(1500, (from + w) / pps * 1000);
-      txt.animate(
-        [{ transform: "translateX(" + from + "px)" }, { transform: "translateX(" + (-w) + "px)" }],
+      var from = box.clientWidth;          // 오른쪽 바깥에서 시작
+      var w2 = track.offsetWidth;          // 글자+사진 전체 길이
+      var pps = box.clientWidth * (0.04 + state.speed * 0.02);
+      var dur = Math.max(1500, (from + w2) / pps * 1000);
+      track.animate(
+        [{ transform: "translateX(" + from + "px)" }, { transform: "translateX(" + (-w2) + "px)" }],
         { duration: dur, iterations: Infinity }
       );
     }
     if (state.blink) {
-      txt.animate(BLINK_KF, { duration: 1000, iterations: Infinity });
+      track.animate(BLINK_KF, { duration: 1000, iterations: Infinity });
     }
-    if (state.rainbow) {
+    if (state.rainbow && showTxt) {
       txt.animate(
         [{ backgroundPosition: "0% 0%" }, { backgroundPosition: "-200% 0%" }],
         { duration: 3000, iterations: Infinity }
@@ -465,6 +579,9 @@
     customBtn.style.background = matched ? "" : state.color;
     customColor.value = state.color;
 
+    document.querySelectorAll("#modes .chip").forEach(function (c) {
+      c.classList.toggle("on", c.dataset.m === state.mode);
+    });
     document.querySelectorAll("#effects .chip").forEach(function (c) {
       var k = c.dataset.e;
       c.classList.toggle("on", (k === "scroll" || k === "static") ? state.effect === k : !!state[k]);
@@ -472,6 +589,10 @@
     document.querySelectorAll("#orient .chip").forEach(function (c) {
       c.classList.toggle("on", c.dataset.o === state.orient);
     });
+
+    if (state.image) photoThumb.src = state.image;
+    photoThumb.hidden = !state.image;
+    photoDel.disabled = !state.image;
 
     $("speed").value = state.speed; $("speedVal").textContent = state.speed;
     $("size").value = state.size;   $("sizeVal").textContent = state.size;
@@ -498,6 +619,48 @@
       warn.textContent = "";
       afterChange();
     });
+  });
+
+  // 사진: 골라서 작게 줄인 뒤 저장
+  photoInput.addEventListener("change", function (e) {
+    var f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      var im = new Image();
+      im.onload = function () {
+        var max = 1280, r = Math.min(1, max / Math.max(im.width, im.height));
+        var c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(im.width * r));
+        c.height = Math.max(1, Math.round(im.height * r));
+        var ctx = c.getContext("2d");
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(im, 0, 0, c.width, c.height);
+        state.image = c.toDataURL("image/jpeg", 0.85);
+        warn.textContent = "";
+        afterChange();
+      };
+      im.onerror = function () { warn.textContent = "사진을 읽을 수 없습니다. 다른 사진을 골라 주세요."; };
+      im.src = fr.result;
+    };
+    fr.readAsDataURL(f);
+  });
+  photoDel.addEventListener("click", function () {
+    state.image = "";
+    afterChange();
+  });
+  // 사진이 다 읽히면 크기를 다시 맞춤
+  preview.pic.addEventListener("load", renderPreview);
+  big.pic.addEventListener("load", renderDisplay);
+
+  $("modes").addEventListener("click", function (e) {
+    var b = e.target.closest(".chip");
+    if (!b) return;
+    state.mode = b.dataset.m;
+    warn.textContent = "";
+    afterChange();
   });
 
   $("swatches").addEventListener("click", function (e) {
@@ -546,10 +709,16 @@
     if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
   }
 
+  function canShow() {
+    return (state.mode !== "image" && !!displayText()) || (state.mode !== "text" && !!state.image);
+  }
+
   function openDisplay() {
-    if (!displayText()) {
-      warn.textContent = "문구를 먼저 입력해 주세요.";
-      msg.focus();
+    if (!canShow()) {
+      warn.textContent = state.mode === "image" ? "사진을 먼저 골라 주세요."
+        : state.mode === "both" ? "문구나 사진을 넣어 주세요."
+        : "문구를 먼저 입력해 주세요.";
+      if (state.mode !== "image") msg.focus();
       return;
     }
     warn.textContent = "";
@@ -558,10 +727,6 @@
     display.classList.add("show");
     showing = true;
     paint(big);
-
-    exitHint.style.opacity = "1";
-    clearTimeout(hintTimer);
-    hintTimer = setTimeout(function () { exitHint.style.opacity = "0"; }, 3000);
 
     var el = document.documentElement;
     try {
@@ -578,6 +743,7 @@
   function closeDisplay() {
     if (!showing) return;
     showing = false;
+    big.track.getAnimations().forEach(function (a) { a.cancel(); });
     big.txt.getAnimations().forEach(function (a) { a.cancel(); });
     display.classList.remove("show");
     if (document.fullscreenElement && document.exitFullscreen) {
@@ -592,11 +758,9 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") closeDisplay();
   });
-  // 다른 앱 갔다 돌아오면 화면 꺼짐 방지 다시 요청
   document.addEventListener("visibilitychange", function () {
     if (showing && document.visibilityState === "visible") keepAwake();
   });
-  // 회전/창 크기 변경 시 다시 그리기
   var rt = null;
   window.addEventListener("resize", function () {
     clearTimeout(rt);
